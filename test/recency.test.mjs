@@ -212,68 +212,61 @@ if (cssText.includes('padding:2px var(--dsh-sidebar-inline-padding, 8px) 6px') =
 //     reveals it exactly like the pin on a session row, and pinned rows keep it
 //     visible as the state indicator.
 const marker = pure.pinnedRowCss(new Set(['w-hot', 'w"odd']))
-if (marker.includes('[data-row-key^="workspace:"]::after') === false) {
+if (marker.includes('[data-row-key^="workspace:"]>.dsh-workspace-pin-button{') === false) {
   throw new Error(`the hover marker for every row is missing: ${marker.slice(0, 160)}`)
 }
 if (marker.includes('opacity:0;transition:opacity .12s') === false) {
   throw new Error('the hover marker must be hidden until the row is hovered')
 }
-if (marker.includes('[data-row-key^="workspace:"]:hover::after{opacity:1}') === false) {
+if (marker.includes('[data-row-key^="workspace:"]:hover>.dsh-workspace-pin-button') === false) {
   throw new Error('hovering must reveal the marker at full strength')
 }
 if (marker.includes('var(--dsw-alias-label-tertiary') === false) {
   throw new Error('the marker must use the same label colour as a session pin button')
 }
-// Hovering the glyph itself must darken it, like the shipped pin button.
-if (marker.includes(`[${pure.PIN_HOT_ATTR}]::after{background-color:var(--dsw-alias-label-primary`) === false) {
-  throw new Error('hovering the pin glyph must darken it to label-primary')
+// The marker is a real button: the maid-atelier skin owns both ::before and
+// ::after on workspace rows, so a pseudo-element pin would be overwritten.
+if (marker.includes('::after') || marker.includes('::before')) {
+  throw new Error('the pin marker must not use a row pseudo-element')
 }
-// The marker box is wider than the glyph so the gap to the hover buttons
-// matches their 13px rhythm, with the glyph still hugging the right edge.
+if (marker.includes(`[data-row-key^="workspace:"]>.dsh-workspace-pin-button:hover{`) === false) {
+  throw new Error('hovering the pin button must darken it to label-primary')
+}
 if (marker.includes('width:23px') === false) throw new Error('the marker box must reserve the extra gap')
-if (marker.includes('right 1px center / 14px 14px') === false) {
-  throw new Error('the glyph must stay right aligned inside the wider box')
+if (marker.includes('[data-pinned="true"]{opacity:1}') === false) {
+  throw new Error('a pinned workspace must keep its button visible')
 }
-if (marker.includes('mask-image:') === false) {
-  throw new Error('pinned rows must swap only the image, not the placement')
-}
-const hotAt = marker.indexOf('[data-dsh-pin-hot]')
-const pinnedAt = marker.indexOf('[data-row-key="workspace:w-hot"]::after{')
-if (hotAt < 0 || pinnedAt < 0 || hotAt < pinnedAt) {
-  throw new Error('the hot rule must be emitted after the per-id rules so it wins')
+if (marker.includes('.dsh-workspace-pin-body') === false || marker.includes('.dsh-workspace-pin-needle') === false) {
+  throw new Error('the pin button must draw the outline/filled body and needle')
 }
 if (marker.includes('[data-row-key^="workspace:"]>[class*="_rowActions"]{order:1}') === false) {
   throw new Error('hover actions must be ordered before the marker')
 }
-if (marker.includes('::after{content:"";order:2;') === false) {
+if (marker.includes('order:2;display:inline-flex') === false) {
   throw new Error('the marker must own the far right edge (order 2) so hover never shifts it')
 }
 if (marker.includes('cursor:pointer') === false) {
   throw new Error('the marker is a plain toggle and must be a pointer')
 }
-if (marker.includes('workspace:w\\"odd') === false) {
-  throw new Error(`workspace ids are not escaped in the selector: ${marker.slice(-140)}`)
+// Skin-scoped adaptation for the pin button and the shelf.
+if (marker.includes('body[data-dsh-maid-atelier]') === false) {
+  throw new Error('the pin button needs a maid-atelier skin adaptation')
 }
-// The unpinned glyph is the hollow outline, the pinned one is filled — the same
-// two states the shipped session-row pin draws.
-const masks = [...new Set(marker.match(/data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+/g) ?? [])]
-if (masks.length !== 2) throw new Error(`expected an outline and a filled mask, got ${masks.length}`)
-const decoded = masks.map((url) => Buffer.from(url.split('base64,')[1], 'base64').toString('utf8'))
-const hollow = decoded.find((svg) => svg.includes('fill="none"')) ?? ''
-const solid = decoded.find((svg) => svg.includes('fill="#000" stroke="#000"')) ?? ''
-if (!hollow.includes('stroke-linejoin="round"')) throw new Error('the hollow glyph must be stroked, not filled')
-if (!hollow.includes('stroke-width="1"')) throw new Error('the hollow glyph must use the icon set stroke width')
-if (solid === '') throw new Error('the pinned glyph must be the filled variant')
-const pinnedRule = marker.split('[data-row-key="workspace:w-hot"]::after{')[1] ?? ''
-const pinnedMask = masks.find((url) => pinnedRule.includes(url)) ?? ''
-if (pinnedMask === '' || decoded[masks.indexOf(pinnedMask)] !== solid) {
-  throw new Error('a pinned row must swap in the filled glyph')
+if (marker.includes('color:#d9bd83') === false) {
+  throw new Error('the pin button must use the skin gold palette')
 }
-if (pinnedRule.includes('opacity:1') === false) {
-  throw new Error('a pinned row must keep its marker visible')
+const shelfSkinCss = pure.sectionCss()
+if (shelfSkinCss.includes('body[data-dsh-maid-atelier] [data-dsh-pinned-section] .dsh-pinned-head') === false) {
+  throw new Error('the shelf title needs a maid-atelier adaptation')
 }
-if (pure.pinnedRowCss([]).includes('[data-row-key="workspace:w-hot"]') === true) {
-  throw new Error('an unpinned workspace must not get the pinned marker rule')
+if (shelfSkinCss.includes('body[data-dsh-maid-atelier] [data-dsh-pinned-section] .dsh-pinned-row') === false) {
+  throw new Error('the shelf rows need a maid-atelier adaptation')
+}
+if (source.includes('[data-row-key^="workspace:"]::after') === true) {
+  throw new Error('the old pseudo-element pin must be gone')
+}
+if (source.includes('installWorkspacePinButtons') === false || source.includes('dsh-workspace-pin-button') === false) {
+  throw new Error('the real pin button sync pass is missing')
 }
 
 // 18) the marker is clickable through hit-testing: only the row's own last
@@ -504,7 +497,7 @@ console.log('OK — the sort plugin never touches the sidebar view')
     throw new Error('the shelf must not reimplement archive')
   }
   const rowCss = pure.pinnedRowCss(new Set(['w-hot']))
-  if (!rowCss.includes('[data-row-key="workspace:w-hot"]')) throw new Error('the pinned row is not marked')
+  if (!rowCss.includes('dsh-workspace-pin-button[data-pinned="true"]')) throw new Error('the pinned button state is not styled')
 }
 
 console.log('OK — pinned rows keep only the unpin action')

@@ -523,6 +523,28 @@ window.__ModuleLoader__.load({
         // somewhere to land visually.
         `[data-dsh-pin-reveal]{background:var(--dsw-alias-interactive-bg-hover);` +
           `transition:background .3s ease}`,
+        // Maid-atelier skin: give the shelf the same serif/gold language as the
+        // skin's own workspace header and the same navy/cream row palette as its
+        // session rows. Inert unless the skin marks the body.
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-head{color:#d9bd83;` +
+          `font-family:var(--maid-workspace-font, Georgia, 'Times New Roman', serif);` +
+          `letter-spacing:.025em;text-shadow:0 1px 2px rgba(2, 7, 24, .62)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-head:hover{color:#f1dfb8}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-title{font-size:15px;font-weight:500}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-divider{` +
+          `background:linear-gradient(90deg, transparent, rgba(225, 191, 124, .42) 12%, rgba(225, 191, 124, .42) 88%, transparent)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row{` +
+          `color:#eef2fb;text-shadow:0 1px 2px rgba(2, 8, 28, .5)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row:hover,` +
+          `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row:focus-visible{` +
+          `background:rgba(97, 122, 183, .14)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-title{font-size:13px;font-weight:400}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-time{color:#c8b891}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-action{color:#d9bd83}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-action:hover{color:#fff1ce}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-more{color:#d9bd83}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-more:hover{` +
+          `color:#fff1ce;background:rgba(97, 122, 183, .14)}`,
       ].join('')
     }
 
@@ -565,86 +587,57 @@ window.__ModuleLoader__.load({
       'C7.3342 9.52455 7.41055 9.95757 7.19057 10.2717L3.98587 14.4708L3.21223 13.9291' +
       'L6.05285 9.47511Z'
 
-    function pinGlyph(filled) {
-      const body = filled
-        ? `<path d="${PIN_BODY}" fill="#000" stroke="#000" stroke-width="0.9" stroke-linejoin="round"/>`
-        : `<path d="${PIN_BODY}" fill="none" stroke="#000" stroke-width="1" stroke-linejoin="round"/>`
-      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
-        + body
-        + `<path d="${PIN_NEEDLE}" fill="#000"/>`
-        + '</svg>'
-    }
-
-    const pinMasks = new Map()
-
-    function pinMaskUrl(filled) {
-      const key = filled === true ? 'fill' : 'outline'
-      if (pinMasks.has(key)) return pinMasks.get(key)
-      let url = ''
-      try {
-        if (typeof btoa === 'function') url = `url("data:image/svg+xml;base64,${btoa(pinGlyph(filled === true))}")`
-      } catch {
-        url = ''
-      }
-      pinMasks.set(key, url)
-      return url
-    }
-
     function escapeSelector(value) {
       if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value)
       return value.replace(/["\\]/g, '\\$&')
     }
 
-    /** Pin marker for workspace rows, keyed by workspace id. */
-    function pinnedRowCss(pinned) {
-      const outline = pinMaskUrl(false)
-      const filled = pinMaskUrl(true)
-      if (outline === '' || filled === '') return ''
-      const ids = pinned === undefined || pinned === null ? [] : [...pinned]
-      // The box is wider than the glyph so the gap to the hover buttons matches
-      // their 13px internal gap: the row's own gap is 6px, and the buttons sit in
-      // 24px boxes with -4px margins, so 7px more box restores the rhythm.
-      // `right 1px center` keeps the glyph pinned to the row's right edge while
-      // the extra width grows leftwards into the dead space.
-      const mask = (url) => `-webkit-mask:${url} right 1px center / 14px 14px no-repeat;`
-        + `mask:${url} right 1px center / 14px 14px no-repeat;`
-      const maskImage = (url) => `-webkit-mask-image:${url};mask-image:${url};`
-      const rules = [
-        // Every workspace row owns a trailing pin, revealed on hover exactly
-        // like the pin on a session row: hover shows the hollow glyph, clicking
-        // pins. The marker is the last flex item, so it sits to the right of the
-        // hover actions and never shifts when they appear.
-        `[data-row-key^="workspace:"]::after{content:"";order:2;flex:none;` +
-          `width:23px;height:20px;cursor:pointer;` +
-          `background-color:var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.55));` +
-          `${mask(outline)}opacity:0;transition:opacity .12s}`,
-        // Same brightness as the pin button on a session row: it fades in at full
-        // strength instead of staying half transparent.
-        `[data-row-key^="workspace:"]:hover::after{opacity:1}`,
+    // A real button, not a row pseudo-element: the maid-atelier skin owns both
+    // `::before` (active-workspace ribbon) and `::after` (session-thread
+    // connector) on workspace rows, so a `::after` pin was overwritten whenever
+    // the skin was active. The button is a flex item like any other child and
+    // keeps the same glyphs the primitives use.
+    const PIN_BUTTON_CLASS = 'dsh-workspace-pin-button'
+    const PIN_BUTTON_GLYPH = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true">'
+      + `<path class="dsh-workspace-pin-body" d="${PIN_BODY}"/>`
+      + `<path class="dsh-workspace-pin-needle" d="${PIN_NEEDLE}"/>`
+      + '</svg>'
+
+    /** Pin button styling for workspace rows (markup comes from the sync pass). */
+    function pinnedRowCss() {
+      return [
+        // Every workspace row owns a trailing pin button, revealed on hover
+        // exactly like the pin on a session row; a pinned row keeps it visible.
+        // The button is the last flex item, ordered after the hover actions.
+        `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}{flex:none;order:2;display:inline-flex;` +
+          `align-items:center;justify-content:center;width:23px;height:20px;margin:0;padding:0;` +
+          `border:0;background:transparent;cursor:pointer;` +
+          `color:var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.55));opacity:0;transition:opacity .12s}`,
+        `[data-row-key^="workspace:"]:hover>.${PIN_BUTTON_CLASS},` +
+          `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}:focus-visible,` +
+          `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}[data-pinned="true"]{opacity:1}`,
+        `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}:hover{` +
+          `color:var(--dsw-alias-label-primary, rgba(0, 0, 0, 0.9))}`,
+        `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS} svg{display:block;width:14px;height:14px;pointer-events:none}`,
+        `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS} .dsh-workspace-pin-body{` +
+          `fill:none;stroke:currentColor;stroke-width:1;stroke-linejoin:round}`,
+        `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS} .dsh-workspace-pin-needle{fill:currentColor}`,
+        `[data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}[data-pinned="true"] .dsh-workspace-pin-body{` +
+          `fill:currentColor;stroke-width:.9}`,
         `[data-row-key^="workspace:"]>[class*="_rowActions"]{order:1}`,
-      ]
-      for (const id of ids) {
-        const row = `[data-row-key="workspace:${escapeSelector(id)}"]`
-        // Pinned rows swap the hollow glyph for the filled one and keep it
-        // visible: the marker doubles as the state.
-        rules.push(
-          `${row}::after{${maskImage(filled)}opacity:1}`,
-          `${row}:hover::after{opacity:1}`,
-        )
-      }
-      // Hovering the glyph itself darkens it, the way a session row's pin button
-      // flips from label-tertiary to label-primary. A pseudo-element cannot carry
-      // `:hover`, so the tracker below flags the row while the pointer is inside
-      // the marker's box. Emitted last so it wins over the per-id rules.
-      rules.push(`[${PIN_HOT_ATTR}]::after{` +
-        `background-color:var(--dsw-alias-label-primary, rgba(0, 0, 0, 0.9))}`)
-      return rules.join('')
+        // Skin adaptation: the gold sidebar glyph and hover. The skin gives row
+        // children z-index 2, which lifts the button above its ribbon layer.
+        `body[data-dsh-maid-atelier] [data-slot='sidebar.workspaces'] [data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}{` +
+          `color:#d9bd83;filter:drop-shadow(0 1px 2px rgba(2, 8, 28, .6))}`,
+        `body[data-dsh-maid-atelier] [data-slot='sidebar.workspaces'] [data-row-key^="workspace:"]>.${PIN_BUTTON_CLASS}:hover{` +
+          `color:#fff1ce}`,
+      ].join('')
     }
 
-    function installPinnedRowStyle(pinned) {
+    function installPinnedRowStyle() {
       if (typeof document === 'undefined' || typeof document.body === 'undefined') return
       try {
-        const text = pinnedRowCss(pinned)
+        const text = pinnedRowCss()
         const existing = document.getElementById(PINNED_ROW_STYLE_ID)
         if (text === '') {
           if (existing !== null) existing.remove()
@@ -660,6 +653,107 @@ window.__ModuleLoader__.load({
         document.head.appendChild(style)
       } catch (error) {
         console.warn('[dsh-awesome-workspace-ux] workspace pin marker unavailable:', error)
+      }
+    }
+
+    /**
+     * Keeps one real pin button in every workspace row.
+     * @param toggle - pin toggle callback.
+     * @returns refresh and disposal callbacks.
+     */
+    function installWorkspacePinButtons(toggle) {
+      if (typeof document === 'undefined' || typeof document.body === 'undefined') {
+        return { refresh: () => {}, dispose: () => {} }
+      }
+      let disposed = false
+      let scheduled = false
+      let observer = null
+      const labelOf = (pinned) => {
+        if (usesChinese()) return pinned ? '取消置顶工作区' : '置顶工作区'
+        return pinned ? 'Unpin workspace' : 'Pin workspace'
+      }
+      const sync = () => {
+        if (disposed) return
+        let pinnedSet
+        try {
+          pinnedSet = new Set(readPinnedWorkspaces())
+        } catch {
+          pinnedSet = new Set()
+        }
+        for (const row of document.querySelectorAll('[data-row-key^="workspace:"]')) {
+          const workspaceId = workspaceIdOf(row)
+          if (workspaceId === '') continue
+          let button = row.querySelector(`:scope > .${PIN_BUTTON_CLASS}`)
+          if (button === null) {
+            if (row.closest("[role='dialog'], [role='menu']") !== null) continue
+            button = document.createElement('button')
+            button.type = 'button'
+            button.className = PIN_BUTTON_CLASS
+            button.innerHTML = PIN_BUTTON_GLYPH
+            button.addEventListener('click', (event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              const owner = button.closest('[data-row-key^="workspace:"]')
+              const id = owner === null ? '' : workspaceIdOf(owner)
+              if (id !== '') toggle(id)
+            })
+            row.appendChild(button)
+          }
+          const pinned = pinnedSet.has(workspaceId)
+          const state = pinned ? 'true' : 'false'
+          if (button.getAttribute('data-pinned') !== state) {
+            button.setAttribute('data-pinned', state)
+            const label = labelOf(pinned)
+            button.setAttribute('aria-label', label)
+            button.setAttribute('title', label)
+            button.setAttribute('aria-pressed', state)
+          }
+        }
+      }
+      const schedule = () => {
+        if (disposed || scheduled) return
+        scheduled = true
+        const run = () => {
+          scheduled = false
+          sync()
+        }
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+        else setTimeout(run, 16)
+      }
+      sync()
+      const touchesWorkspaceRow = (node) => node && node.nodeType === 1
+        && (node.matches?.('[data-row-key^="workspace:"]') === true
+          || node.matches?.('.dsh-workspace-pin-button') === true
+          || node.querySelector?.('[data-row-key^="workspace:"]') !== null)
+      try {
+        // Watch only workspace-row additions, replacements and pin buttons, so
+        // streaming chat output does not rescan the sidebar on every frame.
+        observer = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            for (const node of mutation.addedNodes) {
+              if (touchesWorkspaceRow(node)) { schedule(); return }
+            }
+            for (const node of mutation.removedNodes) {
+              if (touchesWorkspaceRow(node)) { schedule(); return }
+            }
+          }
+        })
+        observer.observe(document.body, { childList: true, subtree: true })
+      } catch {
+        // A missing observer still leaves the initial rows wired.
+      }
+      return {
+        refresh: () => sync(),
+        dispose: () => {
+          if (disposed) return
+          disposed = true
+          try {
+            observer?.disconnect()
+          } catch {
+            // Already disconnected.
+          }
+          for (const button of document.querySelectorAll(`.${PIN_BUTTON_CLASS}`)) button.remove()
+        },
       }
     }
 
@@ -751,74 +845,6 @@ window.__ModuleLoader__.load({
       }
       rows.sort((left, right) => left.row.getBoundingClientRect().top - right.row.getBoundingClientRect().top)
       return rows
-    }
-
-    /**
-     * Flags the workspace row whose pin glyph the pointer is over, so the CSS can
-     * darken it. This is what the shipped pin button gets from `:hover`; a
-     * pseudo-element cannot match a state of its own.
-     */
-    function installPinHoverHighlight() {
-      if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return () => {}
-      if (document.__dshPinHot === true) return () => {}
-      document.__dshPinHot = true
-      let hot = null
-
-      const clear = () => {
-        if (hot === null) return
-        try {
-          hot.removeAttribute(PIN_HOT_ATTR)
-        } catch {
-          // The row may have been replaced mid-render.
-        }
-        hot = null
-      }
-
-      const onMove = (event) => {
-        try {
-          const row = event.target?.closest?.('[data-row-key^="workspace:"]') ?? null
-          if (row === null) {
-            clear()
-            return
-          }
-          // The hover buttons sit just left of the glyph and share the zone, but
-          // pointing at one of them must not highlight the pin.
-          if (event.target?.closest?.('button') != null) {
-            clear()
-            return
-          }
-          if (!inPinZone(row.getBoundingClientRect(), event.clientX)) {
-            clear()
-            return
-          }
-          if (hot === row) return
-          clear()
-          row.setAttribute(PIN_HOT_ATTR, '')
-          hot = row
-        } catch {
-          clear()
-        }
-      }
-
-      const onLeave = () => clear()
-
-      // Capture phase so a handler on the row cannot swallow the move; scrolling
-      // and dragging move the row under a stationary pointer.
-      document.addEventListener('pointermove', onMove, true)
-      document.addEventListener('pointerdown', onMove, true)
-      document.addEventListener('scroll', onLeave, true)
-      const blurTarget = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
-        ? window
-        : null
-      if (blurTarget !== null) blurTarget.addEventListener('blur', onLeave)
-      return () => {
-        document.removeEventListener('pointermove', onMove, true)
-        document.removeEventListener('pointerdown', onMove, true)
-        document.removeEventListener('scroll', onLeave, true)
-        if (blurTarget !== null) blurTarget.removeEventListener('blur', onLeave)
-        document.__dshPinHot = false
-        clear()
-      }
     }
 
     /**
@@ -1023,7 +1049,6 @@ window.__ModuleLoader__.load({
     // Wide enough to cover the glyph plus the dead space between it and the
     // hover buttons, so the marker is easy to hit without stealing clicks.
     const PIN_ZONE_PX = 28
-    const PIN_HOT_ATTR = 'data-dsh-pin-hot'
     // Set for a moment on the session row a pinned row just jumped to.
     const REVEAL_ATTR = 'data-dsh-pin-reveal'
     // Set right before a drag ends, so the click that follows the drop does not
@@ -1711,6 +1736,7 @@ window.__ModuleLoader__.load({
         notifySoon()
       }
 
+      let pinButtons = { refresh: () => {}, dispose: () => {} }
       const toggleWorkspacePin = (workspaceId) => {
         const next = readPinnedWorkspaces().slice()
         const at = next.indexOf(workspaceId)
@@ -1718,7 +1744,8 @@ window.__ModuleLoader__.load({
         // A freshly pinned workspace joins the top of the pinned block.
         else next.unshift(workspaceId)
         writePinnedWorkspaces(next)
-        installPinnedRowStyle(next)
+        installPinnedRowStyle()
+        pinButtons.refresh()
         stats.pins += 1
         pendingToggleAt = Date.now()
         publishWorkspaceChange()
@@ -1730,7 +1757,8 @@ window.__ModuleLoader__.load({
       const reorderPinnedWorkspace = (workspaceId, index) => {
         const next = movePinned(readPinnedWorkspaces(), workspaceId, index)
         writePinnedWorkspaces(next)
-        installPinnedRowStyle(next)
+        installPinnedRowStyle()
+        pinButtons.refresh()
         stats.pins += 1
         pendingToggleAt = Date.now()
         publishWorkspaceChange()
@@ -1814,7 +1842,6 @@ window.__ModuleLoader__.load({
         movePinned,
         movePinnedSession,
         dropIndex,
-        PIN_HOT_ATTR,
         insertPinned,
         dropLineBackground,
         SHELF_LIMIT,
@@ -1828,15 +1855,14 @@ window.__ModuleLoader__.load({
       let disposeClick = () => {}
       let disposeWorkspaceDrag = () => {}
       let disposeShelfDrag = () => {}
-      let disposePinHot = () => {}
       if (shelf) {
         disposeShelfDrag = installShelfDragReorder(reorderPinnedSession) ?? (() => {})
       }
       if (pins) {
-        installPinnedRowStyle(readPinnedWorkspaces())
+        installPinnedRowStyle()
+        pinButtons = installWorkspacePinButtons(toggleWorkspacePin)
         disposeMenu = installWorkspacePinMenu(ctx, toggleWorkspacePin) ?? (() => {})
         disposeClick = installPinClickHandler(toggleWorkspacePin) ?? (() => {})
-        disposePinHot = installPinHoverHighlight() ?? (() => {})
         disposeWorkspaceDrag = installWorkspaceDragReorder(reorderPinnedWorkspace) ?? (() => {})
       }
       console.info(
@@ -1863,7 +1889,7 @@ window.__ModuleLoader__.load({
           // Keep tearing down the rest.
         }
         try {
-          disposePinHot()
+          pinButtons.dispose()
         } catch {
           // Keep tearing down the rest.
         }

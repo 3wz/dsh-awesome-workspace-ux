@@ -208,6 +208,13 @@ window.__ModuleLoader__.load({
             `box-shadow:inset 2px 0 0 0 ${edge};` +
             `clip-path:inset(3px 0 3px ${left} round var(--dsh-workspace-wash-radius, 10px))}`,
           )
+          // Let the maid-atelier skin own every workspace-row background: its
+          // selected ribbon/hover states must not sit on top of our colour wash
+          // (the wash made non-selected workspaces look selected).
+          rules.push(
+            `body[data-dsh-maid-atelier] ${group}{background-color:transparent!important;` +
+            `box-shadow:none!important;clip-path:none!important}`,
+          )
         }
         if (isRemote && marks) {
           // A remote workspace is a folder with a link badge on its top-right
