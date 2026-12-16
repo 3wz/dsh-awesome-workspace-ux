@@ -1195,7 +1195,9 @@ window.__ModuleLoader__.load({
         sessions: ctx.get('sessions'),
         sessionStatus: () => {
           try {
-            return ctx.get('uiSession')?.sessionStatus ?? null
+            // Cordis registers the dotted service name literally; ctx.get('uiSession')
+            // is the parent service and does not carry the nested status table.
+            return ctx.get('uiSession.sessionStatus') ?? ctx.get('uiSession')?.sessionStatus ?? null
           } catch {
             return null
           }
