@@ -381,11 +381,39 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Presentation of one session's live status, in the shipped row's priority
+     * order: pending interaction, then running, then failed/unread completion.
+     * @param status - entry from the client session status table, when known.
+     * @param fallbackRunning - summary running flag for hosts without a status table.
+     * @returns dot state, accessible label and optional compact trailing label.
+     */
+    function pinnedStatus(status, fallbackRunning) {
+      const chinese = usesChinese()
+      const pending = status?.pendingInteraction
+      if (pending === 'approval') {
+        return { state: 'warning', label: chinese ? '等待审批' : 'Waiting for approval', compact: chinese ? '待审批' : 'Approval' }
+      }
+      if (pending === 'plan-review') {
+        return { state: 'warning', label: chinese ? '等待确认计划' : 'Waiting for plan review', compact: chinese ? '待确认' : 'Plan review' }
+      }
+      if (pending === 'question') {
+        return { state: 'warning', label: chinese ? '等待回答' : 'Waiting for an answer', compact: chinese ? '待回答' : 'Answer' }
+      }
+      const running = status?.running === undefined ? fallbackRunning === true : status.running === true
+      if (running) return { state: 'ongoing', label: chinese ? '运行中' : 'Running' }
+      if (status?.completionUnread && status?.completionFailed) {
+        return { state: 'error', label: chinese ? '上次运行失败' : 'Last run failed' }
+      }
+      if (status?.completionUnread) return { state: 'done', label: chinese ? '已完成，有未读更新' : 'Done, unread update' }
+      return { state: 'idle', label: chinese ? '空闲' : 'Idle' }
+    }
+
+    /**
      * Pinned sessions, newest activity first. Ids the session list has not seen
      * yet are kept — the host already knows about the pin, so the section must
      * not flicker while that session's summary streams in.
      */
-    function pinnedRows(snapshot, byId, order) {
+    function pinnedRows(snapshot, byId, order, statusById) {
       const pinned = snapshot?.pinnedSessionIds
       if (pinned === undefined || pinned === null) return []
       const ids = []
@@ -409,10 +437,14 @@ window.__ModuleLoader__.load({
       })
       return ids.map((id) => {
         const summary = byId?.[id]
+        const status = statusById !== null && statusById !== undefined && typeof statusById.get === 'function'
+          ? statusById.get(id)
+          : undefined
         return {
           id,
           title: summary?.displayTitle ?? summary?.title ?? id,
           updatedAt: summary?.updatedAt ?? 0,
+          status: pinnedStatus(status, summary?.running),
         }
       })
     }
@@ -525,6 +557,27 @@ window.__ModuleLoader__.load({
         `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-more{color:#d9bd83}`,
         `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-more:hover{` +
           `color:#fff1ce;background:rgba(97, 122, 183, .14)}`,
+        // Session status indicator on shelf rows, mirroring the shipped session
+        // rows: ongoing (running), warning (waiting for you), done (unread
+        // completion) and error (failed unread completion).
+        `[${SECTION_ATTR}] .dsh-pinned-status{flex:none;display:inline-flex;align-items:center;` +
+          `justify-content:center;width:14px;height:14px}`,
+        `[${SECTION_ATTR}] .dsh-pinned-status-fallback{display:inline-block;width:8px;height:8px;` +
+          `border-radius:50%;background:var(--dsw-alias-label-tertiary, rgba(0,0,0,.45))}`,
+        `[${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='ongoing']{background:var(--dsw-alias-brand-primary, #4d6bfe)}`,
+        `[${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='warning']{background:#f0a020}`,
+        `[${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='done']{background:#22c55e}`,
+        `[${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='error']{background:#ef4444}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status{justify-content:flex-start}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status [data-state='ongoing'],` +
+          `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='ongoing']{` +
+          `width:12px !important;height:12px !important;color:#e2bd6e;border-radius:50%;corner-shape:round;` +
+          `background:radial-gradient(circle at 44% 40%, rgba(255, 255, 255, 0.96) 0 0.55px, transparent 0.7px),` +
+          `radial-gradient(circle, #a9bce8 0 1.15px, #5e79b9 1.3px 2px, #1a356f 2.15px 3px, transparent 3.15px);` +
+          `filter:drop-shadow(0 0 2px rgba(231, 199, 128, 0.62))}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='done']{background:#8fdcb0;box-shadow:0 0 3px rgba(143, 220, 176, .55)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='warning']{background:#f2c14e;box-shadow:0 0 3px rgba(242, 193, 78, .6)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='error']{background:#ff8e98;box-shadow:0 0 3px rgba(255, 142, 152, .6)}`,
       ].join('')
     }
 
@@ -1112,6 +1165,13 @@ window.__ModuleLoader__.load({
       const services = () => ({
         workspaces: ctx.get('workspaces'),
         sessions: ctx.get('sessions'),
+        sessionStatus: () => {
+          try {
+            return ctx.get('uiSession')?.sessionStatus ?? null
+          } catch {
+            return null
+          }
+        },
       })
 
       // `useSyncExternalStore` calls the snapshot getter before every render and
@@ -1123,21 +1183,23 @@ window.__ModuleLoader__.load({
       let currentText = ''
 
       function readPinned() {
-        const { workspaces, sessions } = services()
+        const { workspaces, sessions, sessionStatus } = services()
         let snapshot = null
         let byId = {}
+        let statusById = null
         try {
           snapshot = workspaces?.list?.getSnapshot?.() ?? null
           byId = sessions?.list?.getSnapshot?.()?.byId ?? {}
+          statusById = sessionStatus()?.getSnapshot?.() ?? null
         } catch {
           currentRows = []
           currentText = ''
           return currentRows
         }
         const order = readPinnedSessionOrder()
-        currentRows = pinnedRows(snapshot, byId, order)
+        currentRows = pinnedRows(snapshot, byId, order, statusById)
         currentText = `${order.join(',')}|`
-          + currentRows.map((row) => `${row.id}@${row.updatedAt}@${row.title}`).join(',')
+          + currentRows.map((row) => `${row.id}@${row.updatedAt}@${row.title}@${row.status.state}@${row.status.compact ?? ''}`).join(',')
         return currentRows
       }
 
@@ -1154,7 +1216,7 @@ window.__ModuleLoader__.load({
       // while a reply streams, the session store ticks far faster than the
       // screen, and each tick used to re-render the whole section.
       function subscribe(listener) {
-        const { workspaces, sessions } = services()
+        const { workspaces, sessions, sessionStatus } = services()
         let scheduled = false
         const wake = () => {
           if (scheduled) return
@@ -1179,6 +1241,14 @@ window.__ModuleLoader__.load({
           offs.push(sessions?.list?.subscribe?.(wake))
         } catch {
           // Same as above.
+        }
+        try {
+          const status = sessionStatus()
+          if (status !== null && status !== undefined && typeof status.subscribe === 'function') {
+            offs.push(status.subscribe(wake))
+          }
+        } catch {
+          // A missing status table leaves the rows without live indicators.
         }
         return () => {
           for (const off of offs) {
@@ -1273,7 +1343,23 @@ window.__ModuleLoader__.load({
 
       function PinnedRow(props) {
         const row = props.row
+        const status = row.status ?? { state: 'idle', label: 'Idle' }
         const [hovered, setHovered] = react.useState(false)
+        const statusDot = react.createElement(
+          'span',
+          {
+            className: status.state === 'idle' ? 'dsh-pinned-status dsh-pinned-status-idle' : 'dsh-pinned-status',
+            'data-state': status.state,
+            ...(status.state === 'idle'
+              ? { 'aria-hidden': 'true' }
+              : { role: 'img', 'aria-label': status.label, title: status.label }),
+          },
+          status.state === 'idle'
+            ? null
+            : (typeof primitives?.StateDot === 'function'
+                ? react.createElement(primitives.StateDot, { state: status.state })
+                : react.createElement('span', { className: 'dsh-pinned-status-fallback', 'data-state': status.state })),
+        )
         return react.createElement(
           'div',
           {
@@ -1299,6 +1385,7 @@ window.__ModuleLoader__.load({
             onMouseEnter: () => setHovered(true),
             onMouseLeave: () => setHovered(false),
           },
+          statusDot,
           react.createElement('span', { className: 'dsh-pinned-row-title' }, row.title),
           hovered
             ? react.createElement(
@@ -1313,7 +1400,7 @@ window.__ModuleLoader__.load({
             : react.createElement(
                 'span',
                 { className: 'dsh-pinned-row-time' },
-                relativeTime(row.updatedAt),
+                status.compact ?? relativeTime(row.updatedAt),
               ),
         )
       }
@@ -1811,6 +1898,7 @@ window.__ModuleLoader__.load({
       window.__dshSidebarRecencyPure = {
         reorder,
         pinnedRows,
+        pinnedStatus,
         relativeTime,
         sectionCss,
         sectionLabel,

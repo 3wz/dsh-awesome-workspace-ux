@@ -567,3 +567,48 @@ console.log('OK — the shelf folds after five rows')
 }
 
 console.log('OK — the shelf folds away on its header row')
+
+// 34) shelf rows carry the same live session status signals as the shipped rows:
+//     running, waiting for the user, unread completion and failed completion.
+{
+  const status = pure.pinnedStatus
+  if (status({ running: true }, false).state !== 'ongoing') throw new Error('a running session must show the ongoing dot')
+  if (status({ running: undefined }, true).state !== 'ongoing') throw new Error('the summary running flag is the fallback')
+  const approval = status({ running: true, pendingInteraction: 'approval' }, true)
+  if (approval.state !== 'warning' || approval.compact !== '待审批') {
+    throw new Error('a pending approval must outrank running and show its compact label')
+  }
+  if (status({ pendingInteraction: 'question' }, false).state !== 'warning') throw new Error('a pending question needs a warning dot')
+  if (status({ pendingInteraction: 'plan-review' }, false).state !== 'warning') throw new Error('a pending plan review needs a warning dot')
+  if (status({ completionUnread: true, completionFailed: true }, false).state !== 'error') {
+    throw new Error('an unread failed completion must show the error dot')
+  }
+  if (status({ completionUnread: true, completionFailed: false }, false).state !== 'done') {
+    throw new Error('an unread completion must show the done dot')
+  }
+  if (status({ completionUnread: false }, false).state !== 'idle') throw new Error('read idle sessions stay quiet')
+  if (status(undefined, false).state !== 'idle') throw new Error('a missing status entry must not crash or invent activity')
+
+  const statusById = new Map([['s-live', { running: true, pendingInteraction: undefined, completionUnread: true }]])
+  const rows = pure.pinnedRows(
+    { pinnedSessionIds: ['s-live', 's-idle'] },
+    { 's-live': { id: 's-live', displayTitle: 'live', updatedAt: 2, running: true }, 's-idle': { id: 's-idle', displayTitle: 'idle', updatedAt: 1 } },
+    [],
+    statusById,
+  )
+  if (rows.find(r => r.id === 's-live').status.state !== 'ongoing') throw new Error('pinned rows do not read the status table')
+  if (rows.find(r => r.id === 's-idle').status.state !== 'idle') throw new Error('unread idle row has no status')
+
+  const css = pure.sectionCss()
+  for (const needle of ['.dsh-pinned-status{', '.dsh-pinned-status-fallback{', "body[data-dsh-maid-atelier] [data-dsh-pinned-section] .dsh-pinned-status [data-state='ongoing']"]) {
+    if (!css.includes(needle)) throw new Error(`shelf status indicator is unstyled: ${needle}`)
+  }
+  if (!source.includes('sessionStatus()') || !source.includes('status.subscribe(wake)')) {
+    throw new Error('the shelf must read and subscribe to the client session status table')
+  }
+  if (!source.includes('statusDot') || !source.includes('status.compact ?? relativeTime(row.updatedAt)')) {
+    throw new Error('the shelf row must render the status dot and its compact pending label')
+  }
+}
+
+console.log('OK — shelf rows show live session status')
