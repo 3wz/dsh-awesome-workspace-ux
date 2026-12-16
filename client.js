@@ -409,11 +409,28 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Primary session retained by the main view, walking out of side/subagent
+     * origins the same way the shipped workspace browser does.
+     * @param list - session list snapshot.
+     * @returns the current session id, or undefined before any selection.
+     */
+    function currentPinnedSessionId(list) {
+      let session = Object.values(list?.byId ?? {}).find(row => (row?.retainedBy?.mainView ?? 0) > 0)
+      const seen = new Set()
+      while (session && (session.origin === 'subagent' || session.origin === 'side')
+        && session.parentId && list.byId[session.parentId] && !seen.has(session.id)) {
+        seen.add(session.id)
+        session = list.byId[session.parentId]
+      }
+      return session ? session.id : undefined
+    }
+
+    /**
      * Pinned sessions, newest activity first. Ids the session list has not seen
      * yet are kept — the host already knows about the pin, so the section must
      * not flicker while that session's summary streams in.
      */
-    function pinnedRows(snapshot, byId, order, statusById) {
+    function pinnedRows(snapshot, byId, order, statusById, currentId) {
       const pinned = snapshot?.pinnedSessionIds
       if (pinned === undefined || pinned === null) return []
       const ids = []
@@ -445,6 +462,7 @@ window.__ModuleLoader__.load({
           title: summary?.displayTitle ?? summary?.title ?? id,
           updatedAt: summary?.updatedAt ?? 0,
           status: pinnedStatus(status, summary?.running),
+          current: currentId !== undefined && id === currentId,
         }
       })
     }
@@ -578,6 +596,16 @@ window.__ModuleLoader__.load({
         `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='done']{background:#8fdcb0;box-shadow:0 0 3px rgba(143, 220, 176, .55)}`,
         `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='warning']{background:#f2c14e;box-shadow:0 0 3px rgba(242, 193, 78, .6)}`,
         `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-status-fallback[data-state='error']{background:#ff8e98;box-shadow:0 0 3px rgba(255, 142, 152, .6)}`,
+        // Selected shelf row: same state as the current conversation in its
+        // workspace group (token highlight normally, blue/gold plaque on the skin).
+        `[${SECTION_ATTR}] .dsh-pinned-row-selected{background:var(--dsw-alias-interactive-bg-hover);box-sizing:border-box}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-selected{` +
+          `background:linear-gradient(90deg, rgba(82, 111, 184, 0.74), rgba(43, 70, 139, 0.62) 72%, rgba(20, 42, 94, 0.5));` +
+          `border:1px solid rgba(226, 190, 112, 0.72);border-radius:8px;color:#fff8e8;` +
+          `box-shadow:inset 0 1px rgba(255, 244, 215, 0.18), inset 0 -1px rgba(7, 19, 55, 0.24)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-selected .dsh-pinned-row-title{` +
+          `color:#fffaf0;text-shadow:0 1px 3px rgba(2, 8, 28, 0.72)}`,
+        `body[data-dsh-maid-atelier] [${SECTION_ATTR}] .dsh-pinned-row-selected .dsh-pinned-row-time{color:#ead29c}`,
       ].join('')
     }
 
@@ -1187,9 +1215,12 @@ window.__ModuleLoader__.load({
         let snapshot = null
         let byId = {}
         let statusById = null
+        let currentId
         try {
           snapshot = workspaces?.list?.getSnapshot?.() ?? null
-          byId = sessions?.list?.getSnapshot?.()?.byId ?? {}
+          const list = sessions?.list?.getSnapshot?.() ?? null
+          byId = list?.byId ?? {}
+          currentId = currentPinnedSessionId(list)
           statusById = sessionStatus()?.getSnapshot?.() ?? null
         } catch {
           currentRows = []
@@ -1197,8 +1228,8 @@ window.__ModuleLoader__.load({
           return currentRows
         }
         const order = readPinnedSessionOrder()
-        currentRows = pinnedRows(snapshot, byId, order, statusById)
-        currentText = `${order.join(',')}|`
+        currentRows = pinnedRows(snapshot, byId, order, statusById, currentId)
+        currentText = `${order.join(',')}|${currentId ?? ''}|`
           + currentRows.map((row) => `${row.id}@${row.updatedAt}@${row.title}@${row.status.state}@${row.status.compact ?? ''}`).join(',')
         return currentRows
       }
@@ -1363,8 +1394,9 @@ window.__ModuleLoader__.load({
         return react.createElement(
           'div',
           {
-            className: 'dsh-pinned-row',
+            className: row.current ? 'dsh-pinned-row dsh-pinned-row-selected' : 'dsh-pinned-row',
             role: 'treeitem',
+            'aria-selected': row.current ? 'true' : 'false',
             tabIndex: 0,
             title: row.title,
             // Read back by the drag tracker: the section owns its own order.
@@ -1899,6 +1931,7 @@ window.__ModuleLoader__.load({
         reorder,
         pinnedRows,
         pinnedStatus,
+        currentPinnedSessionId,
         relativeTime,
         sectionCss,
         sectionLabel,

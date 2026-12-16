@@ -612,3 +612,34 @@ console.log('OK — the shelf folds away on its header row')
 }
 
 console.log('OK — shelf rows show live session status')
+
+// 35) the shelf row of the currently viewed session is marked and styled like
+//     the selected row in its workspace group (skin keeps its blue/gold plaque).
+{
+  const list = {
+    byId: {
+      's-current': { id: 's-current', retainedBy: { mainView: 1 } },
+      's-other': { id: 's-other', retainedBy: {} },
+    },
+  }
+  if (pure.currentPinnedSessionId(list) !== 's-current') throw new Error('current session was not detected')
+  const rows = pure.pinnedRows(
+    { pinnedSessionIds: ['s-current', 's-other'] },
+    list.byId,
+    [],
+    null,
+    pure.currentPinnedSessionId(list),
+  )
+  if (rows.find(r => r.id === 's-current').current !== true) throw new Error('current pinned row is not marked current')
+  if (rows.find(r => r.id === 's-other').current !== false) throw new Error('only the current row may be selected')
+  const css = pure.sectionCss()
+  for (const needle of ['.dsh-pinned-row-selected{', "body[data-dsh-maid-atelier] [data-dsh-pinned-section] .dsh-pinned-row-selected{", 'rgba(226, 190, 112, 0.72)']) {
+    if (!css.includes(needle)) throw new Error(`selected shelf row is unstyled: ${needle}`)
+  }
+  if (!source.includes("'aria-selected': row.current ? 'true' : 'false'")) {
+    throw new Error('selected shelf row must expose aria-selected')
+  }
+  if (!source.includes('dsh-pinned-row-selected')) throw new Error('selected shelf row class is missing')
+}
+
+console.log('OK — the current session is highlighted in the shelf')
